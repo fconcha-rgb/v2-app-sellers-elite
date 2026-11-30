@@ -50,6 +50,8 @@ export type SellerMC = {
   fContrato: string;
   fTermino: string;
   esMulticuenta: boolean;
+  /** tarifa de la cuenta: el 100% de su escalera (desde motor 2.3.0) */
+  tarifa?: number;
   /** sid de la principal (vacio si esta cuenta ES la principal o no es MC) */
   principalSid: string;
   /** Solo en la PRINCIPAL: condiciones congeladas del holding.

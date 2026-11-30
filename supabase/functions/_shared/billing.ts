@@ -11,9 +11,10 @@
      · custom_dctos['YYYY-MM'] reemplaza el monto de ese mes, dentro de la ventana.
      · Individual: tarifa; los primeros `dcto` meses (contados desde el mes
        calendario del contrato) a tarifa × PROMO_DISCOUNT_RATE. Pausa factura.
-     · Multicuenta: tarifa_base × % de la posicion en el holding. Cada cuenta
-       lleva su propia promo (sus `dcto` meses, sobre su monto de escalera).
-       Pausa/Fuga quedan fuera de la escalera y no facturan.
+     · Multicuenta: tarifa de la cuenta × % de su posicion en el holding (desde
+       2.3.0 el 100% es la tarifa puesta a cada seller, ya no una tarifa base
+       comun). Cada cuenta lleva su propia promo (sus `dcto` meses, sobre su
+       monto de escalera). Pausa/Fuga quedan fuera de la escalera y no facturan.
      · Membresias: un mismo Seller ID puede tener varias filas (una por KAM).
        Cada una se calcula sola; el reporte a Finanzas las suma en una linea.
    ════════════════════════════════════════════════════════════════════════════ */
@@ -34,7 +35,7 @@ import {
  *  rechaza el pedido si no coincide: asi un frontend y una funcion desplegados
  *  desde commits distintos no pueden generar un reporte en silencio.
  *  Subirla en cada cambio de reglas o del formato del reporte. */
-export const BILLING_ENGINE_VERSION = '2.2.0';
+export const BILLING_ENGINE_VERSION = '2.3.0';
 export const BILLING_CUTOFF_DAY = 25;
 export const PROMO_DISCOUNT_RATE = 0.424412189118071;
 export const IVA_FACTOR = 1.19;
@@ -49,6 +50,8 @@ const nullableNumber = (v: unknown): number | null => (v == null || v === '' ? n
 
 /* ── Pricing (tabla pricing_config y snapshots pricing_override) ─────────── */
 export type PricingConfig = {
+  /** Tarifa de referencia: solo para simular la escalera en Admin. No entra al
+   *  cobro: desde 2.3.0 cada cuenta paga su % sobre su propia tarifa. */
   tarifaBase: number;
   /** % por posicion 1ª..5ª (escala 0–100) */
   pctPos: [number, number, number, number, number];
@@ -223,7 +226,7 @@ export type HoldingMember = {
 export type HoldingPosition = {
   /** posicion en la escalera (1 = principal efectiva); null si esta inactiva */
   pos: number | null;
-  /** % de la tarifa base segun posicion; null si inactiva */
+  /** % de la tarifa de la cuenta segun posicion; null si inactiva */
   pct: number | null;
   /** sid de la principal designada del cluster */
   principalSid: string;
@@ -322,6 +325,8 @@ export type MulticuentaCharge = {
   principalSid: string;
   position: number;
   pct: number;
+  /** 100% de la escalera para esta cuenta = su propia tarifa (se persiste como
+   *  mc_tarifa_base; antes de 2.3.0 era la tarifa base comun del holding). */
   tarifaBase: number;
   esPrincipalTemporal: boolean;
 };
@@ -331,7 +336,7 @@ export type MonthCharge = {
   inactiveReason: InactiveReason | null;
   /** neto final del mes */
   amount: number;
-  /** neto antes de promo/custom: tarifa (individual) o tarifa_base × % (multicuenta) */
+  /** neto antes de promo/custom: tarifa (individual) o tarifa × % (multicuenta) */
   listAmount: number;
   kind: ChargeKind | null;
   isCustom: boolean;
@@ -408,12 +413,15 @@ export const computeMonthCharge = (seller: BillingSeller, ym: YearMonth, ctx: Bi
   const holding = ctx.positions.get(seller.sid);
   if (holding) {
     if (holding.pos == null || holding.pct == null) return inactive('fuera_de_escalera');
-    const list = Math.round((holding.cfg.tarifaBase * holding.pct) / 100);
+    // El 100% es la tarifa de ESTA cuenta (la que se puso al crear el seller);
+    // el holding solo define el % de cada posicion. Tarifa 0 = cuenta sin costo.
+    const tarifaCuenta = Number(seller.tarifa) || 0;
+    const list = Math.round((tarifaCuenta * holding.pct) / 100);
     const mc: MulticuentaCharge = {
       principalSid: holding.principalSid,
       position: holding.pos,
       pct: holding.pct,
-      tarifaBase: holding.cfg.tarifaBase,
+      tarifaBase: tarifaCuenta,
       esPrincipalTemporal: holding.esPrincipalTemporal,
     };
     if (custom != null) return activeCharge(custom, list, 'custom', mc);
@@ -485,9 +493,9 @@ export const computeMonthLines = (sellers: readonly BillingSeller[], ym: YearMon
     .sort((a, b) => a.sid.localeCompare(b.sid));
 
 /** Montos tal como se informan a Finanzas. En multicuenta la lista es la tarifa
- *  base completa y la escalera aparece como descuento (2ª cuenta al 0%:
+ *  completa de la cuenta y la escalera aparece como descuento (2ª cuenta al 0%:
  *  990000 / 990000 / 0), para que el CSV muestre por que una cuenta no paga.
- *  La linea persistida conserva la semantica del motor (tarifa_lista = base × %). */
+ *  La linea persistida conserva la semantica del motor (tarifa_lista = tarifa × %). */
 export const reportedAmounts = (l: BillingLine): { lista: number; descuento: number } => {
   const lista = l.mcTarifaBase != null ? l.mcTarifaBase : l.tarifaLista;
   return { lista, descuento: lista - l.montoNetoFinal };
