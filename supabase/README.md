@@ -51,9 +51,9 @@ que muestra la pestaña Admin).
 - Sin `f_contrato`, o Fuga sin `f_termino`: no factura (la app exige F.Termino al marcar Fuga).
 - `custom_dctos['YYYY-MM']` reemplaza el monto de ese mes (dentro de la ventana).
 - Individual: `tarifa`; los primeros `dcto` meses desde el mes calendario del contrato a `tarifa × 0,424412189118071`. Pausa factura.
-- Multicuenta: `tarifa_base × %` de la posicion en el holding (condiciones congeladas si existen). Cada cuenta lleva su propia promo: en sus primeros `dcto` meses paga su monto de escalera × 0,424412189118071 (la principal al 100% paga $420.168 neto, igual que un individual; una cuenta al 0% sigue en $0). Pausa/Fuga no facturan.
+- Multicuenta: `tarifa` de la cuenta × % de su posicion en el holding. Las condiciones del holding (congeladas si existen, si no las generales) solo definen los %; desde el motor 2.3.0 (nov-2026) el 100% es la tarifa puesta a cada seller y la "tarifa base" del holding ya no entra al cobro (queda como referencia para simular en Admin). Una cuenta con tarifa 0 no paga en ninguna posicion. Cada cuenta lleva su propia promo: en sus primeros `dcto` meses paga su monto de escalera × 0,424412189118071 (la principal al 100% con tarifa $990.000 paga $420.168 neto, igual que un individual; una cuenta al 0% sigue en $0). Pausa/Fuga no facturan.
 - Bruto = neto × 1,19.
-- CSV del reporte: en multicuenta, `Monto Neto` = tarifa base y `Descuento` = lo que descuenta la escalera (2ª cuenta al 0%: `990000,990000,0,0`).
+- CSV del reporte: en multicuenta, `Monto Neto` = tarifa de la cuenta y `Descuento` = lo que descuenta la escalera (2ª cuenta al 0%: `990000,990000,0,0`).
 - CSV del reporte: **una linea por Seller ID**. Las membresias de un mismo seller se suman (lista, descuento y neto) y el bruto se calcula sobre el neto total.
 
 ## Membresias (mismo seller, dos KAMs)

@@ -1,9 +1,10 @@
 /* ════════════════════════════════════════════════════════════════════════════
    ADMIN › PRICING MULTICUENTA
-   Edita pricing_config (fila unica id=1): tarifa base, escalera de % por
-   posicion y divisor de cupos. Cada campo muestra en vivo el monto que
-   produce, y abajo la facturacion acumulada del holding. Nada hardcodeado:
-   al guardar, todos los calculos de la app se recalculan sin redeploy.
+   Edita pricing_config (fila unica id=1): escalera de % por posicion,
+   divisor de cupos y una tarifa de referencia. Desde el motor 2.3.0 cada
+   cuenta paga su % sobre SU PROPIA tarifa (la del seller); la tarifa de
+   referencia solo alimenta los montos de ejemplo y la simulacion. Nada
+   hardcodeado: al guardar, la app recalcula sin redeploy.
    ════════════════════════════════════════════════════════════════════════════ */
 import { useEffect, useMemo, useState } from 'react';
 import { C, fmtFull, fmtPct } from './theme';
@@ -144,7 +145,7 @@ export default function AdminTab({ cfg, userEmail, show, refreshAll }: Props) {
 
   const errores = useMemo(() => {
     const e: string[] = [];
-    if (!(Number(form.tarifaBase) >= 0)) e.push('La tarifa base debe ser un número positivo');
+    if (!(Number(form.tarifaBase) >= 0)) e.push('La tarifa de referencia debe ser un número positivo');
     if (form.pct.some(pctInvalid) || pctInvalid(form.pct6)) e.push('Los porcentajes deben estar entre 0 y 100');
     if (!(Number(form.divisor) >= 1)) e.push('El divisor de cupos debe ser 1 o mayor');
     return e;
@@ -231,17 +232,17 @@ export default function AdminTab({ cfg, userEmail, show, refreshAll }: Props) {
       {/* ── Parámetros base ── */}
       <Section
         title="Parámetros base"
-        desc="Valores de referencia sobre los que se construye toda la escalera."
+        desc="Cada cuenta de un holding paga el % de su posición sobre su propia tarifa (la que se pone al crear el seller)."
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16 }}>
           <Field
-            label="Tarifa base mensual"
+            label="Tarifa de referencia"
             suffix="CLP"
             width="220px"
             value={form.tarifaBase}
             min={0}
             onChange={(v) => setForm((p) => ({ ...p, tarifaBase: v }))}
-            hint={'Neto, sin IVA. Es el 100% de la escalera: hoy ' + fmtFull(draft.tarifaBase) + '/mes.'}
+            hint={'Neto, sin IVA. Solo para los montos de ejemplo y la simulación (hoy ' + fmtFull(draft.tarifaBase) + '/mes): no cambia lo que paga cada cuenta.'}
             invalid={!(Number(form.tarifaBase) >= 0)}
           />
           <Field
@@ -259,7 +260,7 @@ export default function AdminTab({ cfg, userEmail, show, refreshAll }: Props) {
       {/* ── Escalera ── */}
       <Section
         title="Escalera de precios por posición"
-        desc="Porcentaje de la tarifa base que paga cada cuenta según su lugar en el holding. La posición se recalcula sola: nunca queda fija."
+        desc="Porcentaje de su propia tarifa que paga cada cuenta según su lugar en el holding. La posición se recalcula sola: nunca queda fija. Montos de ejemplo con la tarifa de referencia."
       >
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 12 }}>
           {escalera.map((r) => (
@@ -307,7 +308,7 @@ export default function AdminTab({ cfg, userEmail, show, refreshAll }: Props) {
       {/* ── Simulación ── */}
       <Section
         title="Simulación de facturación"
-        desc="Lo que factura un holding completo a medida que suma cuentas, con los valores de arriba."
+        desc="Lo que factura un holding a medida que suma cuentas, si todas tuvieran la tarifa de referencia."
       >
         <div style={{ overflowX: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12, minWidth: 420 }}>

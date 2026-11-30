@@ -109,7 +109,7 @@ describe('Multicuenta', () => {
     seller({ sid: 'C', esMulticuenta: true, principalSid: 'A', fContrato: '2026-03-05' }),
   ];
 
-  it('escalera 100% / 0% / 25% de la tarifa base', () => {
+  it('escalera 100% / 0% / 25% sobre la tarifa de cada cuenta', () => {
     const all = holding();
     const [a, b, c] = all;
     assert.equal(charge(a, '2026-04', all).amount, 990000);
@@ -147,10 +147,29 @@ describe('Multicuenta', () => {
     assert.equal(charge(c, '2026-04', all).amount, 0);
   });
 
-  it('condiciones congeladas del holding mandan sobre las generales', () => {
+  it('condiciones congeladas del holding mandan en el %; la base es la tarifa de cada cuenta', () => {
+    // La tarifa base del snapshot (800000) ya no entra al cobro: la 2ª paga 10% de SU tarifa.
     const frozen = { ...DEFAULT_PRICING, tarifaBase: 800000, pctPos: [100, 10, 20, 30, 40] as [number, number, number, number, number] };
     const all = holding().map((s) => (s.sid === 'A' ? { ...s, pricingOverride: frozen } : s));
-    assert.equal(charge(all[1], '2026-04', all).amount, 80000);
+    assert.equal(charge(all[1], '2026-04', all).amount, 99000);
+    assert.equal(charge(all[1], '2026-04', all).mc?.tarifaBase, TARIFA);
+  });
+
+  it('cuentas con tarifas distintas: cada una paga su % sobre la suya', () => {
+    const all = [
+      seller({ sid: 'A', esMulticuenta: true, tarifa: 500000, fContrato: '2026-01-05' }),
+      seller({ sid: 'B', esMulticuenta: true, principalSid: 'A', tarifa: 800000, fContrato: '2026-02-05' }),
+      seller({ sid: 'C', esMulticuenta: true, principalSid: 'A', tarifa: 400000, fContrato: '2026-03-05' }),
+    ];
+    assert.equal(charge(all[0], '2026-04', all).amount, 500000);
+    assert.equal(charge(all[1], '2026-04', all).amount, 0);
+    assert.equal(charge(all[2], '2026-04', all).amount, 100000);
+  });
+
+  it('una cuenta con tarifa 0 no paga aunque su posicion tenga %', () => {
+    const all = holding().map((s) => (s.sid === 'C' ? { ...s, tarifa: 0 } : s));
+    assert.equal(charge(all[2], '2026-04', all).mc?.pct, 25);
+    assert.equal(charge(all[2], '2026-04', all).amount, 0);
   });
 
   it('custom_dctos se respeta tambien en multicuenta', () => {
@@ -231,6 +250,32 @@ describe('Reporte de Cobros con holdings pactados (caso BAMERS / CONVERSE)', () 
     );
   });
 
+  it('holding pactado al 100% con tarifa propia: cada cuenta paga su tarifa (caso ELEMENT DESIGN)', () => {
+    // Antes de 2.3.0 el 100% era la tarifa base del holding ($990.000) y cada cuenta salia en $990.000.
+    const pactadas100 = mapPricingOverride({ tarifaBase: 990000, pctPos: [100, 100, 100, 100, 42], pctPos6Plus: 50, cupoDivisor: 2, congeladoEl: '2026-11-30' });
+    const premium = (over: Partial<Parameters<typeof seller>[0]> & { sid: string }) =>
+      seller({ tipo: 'Premium', sec: 'Internacional', kam: '-', tarifa: 375000, fContrato: '2026-12-01', esMulticuenta: true, ...over });
+    const all = [
+      premium({ sid: 'SCA4120', seller: 'ELEMENT DESIGN', pricingOverride: pactadas100 }),
+      premium({ sid: 'SC62F66', seller: 'Rohe Design', principalSid: 'SCA4120' }),
+      premium({ sid: 'SC8DA6E', seller: 'Home design spa', principalSid: 'SCA4120' }),
+      premium({ sid: 'SC4D80C', seller: 'NUEVO GENESIS SPA', principalSid: 'SCA4120' }),
+    ];
+    assert.equal(computeMonthLines(all, ym('2026-11'), ctxOf(all)).length, 0);
+    const lines = computeMonthLines(all, ym('2026-12'), ctxOf(all));
+    assert.deepEqual(
+      lines.map((l) => [l.sid, l.mcPosition, l.montoNetoFinal]),
+      [
+        ['SC4D80C', 2, 375000],
+        ['SC62F66', 3, 375000],
+        ['SC8DA6E', 4, 375000],
+        ['SCA4120', 1, 375000],
+      ]
+    );
+    assert.ok(buildBillingCsv(lines).split('\n').includes('SCA4120,Premium,375000,0,375000,' + grossAmount(375000)));
+    assert.equal(summarizeBillingLines(lines).neto, 4 * 375000);
+  });
+
   it('3ª cuenta con reglas generales: lista completa y escalera como descuento en el CSV', () => {
     const all = [
       seller({ sid: 'P', esMulticuenta: true }),
@@ -239,7 +284,7 @@ describe('Reporte de Cobros con holdings pactados (caso BAMERS / CONVERSE)', () 
     ];
     const lines = computeMonthLines(all, ym('2026-09'), ctxOf(all));
     const s3 = lines.find((l) => l.sid === 'S3')!;
-    assert.equal(s3.tarifaLista, 247500); // semantica del motor (persistida): base × %
+    assert.equal(s3.tarifaLista, 247500); // semantica del motor (persistida): tarifa × %
     assert.ok(buildBillingCsv(lines).split('\n').includes('S3,Full,990000,742500,247500,' + grossAmount(247500)));
   });
 });

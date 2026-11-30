@@ -1805,10 +1805,12 @@ style={{ width: '100%' }}
 </div>
 )}
 {form.esMulticuenta && (() => {
+// El 100% es la tarifa de ESTA cuenta; el % sale de las condiciones del holding (pactadas o generales).
+const tarifaForm = Number(form.tarifa) || 0;
 if (!form.principalSid) {
 return (
 <span style={{ fontSize: 11, color: C.textSec }}>
-{'Cobrará el 100% de la tarifa base (' + fmtFull(Math.round(pricingCfg.tarifaBase)) + '/mes).'}
+{'Cobrará el 100% de su tarifa (' + fmtFull(Math.round(tarifaForm)) + '/mes).'}
 </span>
 );
 }
@@ -1816,10 +1818,10 @@ const info = mc.bySid.get(form.principalSid);
 const n = info ? info.activas : 1;
 const yaEsMiembro = mc.bySid.has(form.sid);
 const posEst = yaEsMiembro && mc.bySid.get(form.sid)?.pos ? mc.bySid.get(form.sid)!.pos! : n + 1;
-const pctEst = getPctForPosition(posEst - 1, pricingCfg);
+const pctEst = getPctForPosition(posEst - 1, mc.cfgOf.get(form.principalSid) || pricingCfg);
 return (
 <span style={{ fontSize: 11, color: C.textSec }}>
-{'Posición estimada: ' + posEst + 'ª → ' + pctEst + '% = ' + fmtFull(Math.round((pricingCfg.tarifaBase * pctEst) / 100)) + '/mes (se recalcula sola por F.Contrato y estados). El cupo se parea automáticamente con el KAM elegido.'}
+{'Posición estimada: ' + posEst + 'ª → ' + pctEst + '% de su tarifa = ' + fmtFull(Math.round((tarifaForm * pctEst) / 100)) + '/mes (se recalcula sola por F.Contrato y estados). El cupo se parea automáticamente con el KAM elegido.'}
 </span>
 );
 })()}

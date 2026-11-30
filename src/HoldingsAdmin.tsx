@@ -32,6 +32,18 @@ type Props = {
 const escaleraTxt = (c: PricingConfig) =>
   c.pctPos.map((p) => p + '%').join(' · ') + ' · ' + c.pctPos6Plus + '%';
 
+/* Desde el motor 2.3.0 el 100% de la escalera es la tarifa de CADA cuenta (la
+   que se pone al crear el seller); el holding solo define los %. */
+const tarifaDe = (m: { tarifa?: number }) => Number(m.tarifa) || 0;
+const montoDe = (m: { tarifa?: number }, pct: number) => Math.round((tarifaDe(m) * pct) / 100);
+const rangoTarifas = (ms: { tarifa?: number }[]) => {
+  if (ms.length === 0) return '—';
+  const ts = ms.map(tarifaDe);
+  const min = Math.min(...ts);
+  const max = Math.max(...ts);
+  return min === max ? fmtFull(min) : fmtFull(min) + ' – ' + fmtFull(max);
+};
+
 export default function HoldingsAdmin({ mc, globalCfg, userEmail, show, refreshAll, today }: Props) {
   const [openSid, setOpenSid] = useState<string>('');
   const [draft, setDraft] = useState<Record<string, string[]>>({});
@@ -42,12 +54,13 @@ export default function HoldingsAdmin({ mc, globalCfg, userEmail, show, refreshA
       mc.principales.map((p) => {
         const cfg = mc.cfgOf.get(p.sid) || globalCfg;
         const cluster = mc.clusterOf.get(p.sid) || [];
+        // clusterOf viene en orden de escalera: las activas quedan en su posicion.
         const activas = cluster.filter((m) => m.status === 'Iniciado');
         let cobroMes = 0;
-        activas.forEach((_, i) => {
-          cobroMes += Math.round((cfg.tarifaBase * getPctForPosition(i, cfg)) / 100);
+        activas.forEach((m, i) => {
+          cobroMes += montoDe(m, getPctForPosition(i, cfg));
         });
-        return { p, cfg, cluster, activas: activas.length, cobroMes, congelado: mc.congelados.has(p.sid) };
+        return { p, cfg, cluster, activasList: activas, activas: activas.length, cobroMes, congelado: mc.congelados.has(p.sid) };
       }),
     [mc, globalCfg]
   );
@@ -125,6 +138,9 @@ export default function HoldingsAdmin({ mc, globalCfg, userEmail, show, refreshA
           <b> Reglas generales</b> no altera a los holdings congelados: solo aplica a los nuevos y a los que
           hayas dejado siguiendo las reglas generales.
         </p>
+        <p style={{ margin: '3px 0 0', fontSize: 11, color: C.textMuted, lineHeight: 1.5 }}>
+          Cada cuenta paga el % de su posición sobre <b>su propia tarifa</b> (la que se pone al crear el seller).
+        </p>
       </div>
 
       {holdings.length === 0 && (
@@ -142,7 +158,7 @@ export default function HoldingsAdmin({ mc, globalCfg, userEmail, show, refreshA
                   <th style={{ ...th, textAlign: 'left' }}>Holding (cuenta principal)</th>
                   <th style={{ ...th, textAlign: 'right' }}>Cuentas</th>
                   <th style={{ ...th, textAlign: 'left' }}>Condiciones</th>
-                  <th style={{ ...th, textAlign: 'right' }}>Tarifa base</th>
+                  <th style={{ ...th, textAlign: 'right' }}>Tarifa por cuenta</th>
                   <th style={{ ...th, textAlign: 'left' }}>Escalera</th>
                   <th style={{ ...th, textAlign: 'right' }}>Cobro del mes</th>
                   <th style={{ ...th }} />
@@ -179,7 +195,9 @@ export default function HoldingsAdmin({ mc, globalCfg, userEmail, show, refreshA
                           </span>
                         )}
                       </td>
-                      <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 700 }}>{fmtFull(h.cfg.tarifaBase)}</td>
+                      <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 700, whiteSpace: 'nowrap' }}>
+                        {rangoTarifas(h.activasList.length > 0 ? h.activasList : h.cluster)}
+                      </td>
                       <td style={{ padding: '9px 12px', fontSize: 10.5, color: C.textSec, whiteSpace: 'nowrap' }}>{escaleraTxt(h.cfg)}</td>
                       <td style={{ padding: '9px 12px', textAlign: 'right', fontWeight: 800, color: C.primaryDark }}>{fmtFull(h.cobroMes)}</td>
                       <td style={{ padding: '9px 12px', textAlign: 'right', fontSize: 10, color: C.textMuted, whiteSpace: 'nowrap' }}>
@@ -193,23 +211,24 @@ export default function HoldingsAdmin({ mc, globalCfg, userEmail, show, refreshA
                       <tr key={h.p.sid + '-edit'} style={{ borderBottom: '2px solid ' + C.border, background: C.bgAlt }}>
                         <td colSpan={7} style={{ padding: '14px 16px' }}>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 14, alignItems: 'flex-end' }}>
-                            <div style={{ flex: '0 0 150px' }}>
-                              <label style={{ fontSize: 9.5, color: C.textMuted, fontWeight: 700, textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>
-                                Tarifa base
-                              </label>
-                              <input type="number" min={0} value={d[6]} onChange={(e) => setDraftVal(h.p.sid, h.cfg, 6, e.target.value)} style={{ width: '100%', boxSizing: 'border-box' }} />
-                            </div>
-                            {POS_LBL.map((lbl, i) => (
-                              <div key={lbl} style={{ flex: '0 0 74px' }}>
-                                <label style={{ fontSize: 9.5, color: C.textMuted, fontWeight: 700, textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>
-                                  {lbl}
-                                </label>
-                                <input type="number" min={0} max={100} value={d[i]} onChange={(e) => setDraftVal(h.p.sid, h.cfg, i, e.target.value)} style={{ width: '100%', boxSizing: 'border-box' }} />
-                                <div style={{ fontSize: 9.5, color: C.textMuted, marginTop: 3, textAlign: 'center' }}>
-                                  {fmtFull(Math.round((Number(d[6]) || 0) * (Number(d[i]) || 0) / 100))}
+                            {POS_LBL.map((lbl, i) => {
+                              // Monto en vivo para la cuenta activa que hoy ocupa esa posicion (6ª+: la 6ª).
+                              const cuenta = h.activasList[i];
+                              return (
+                                <div key={lbl} style={{ flex: '0 0 74px' }}>
+                                  <label style={{ fontSize: 9.5, color: C.textMuted, fontWeight: 700, textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>
+                                    {lbl}
+                                  </label>
+                                  <input type="number" min={0} max={100} value={d[i]} onChange={(e) => setDraftVal(h.p.sid, h.cfg, i, e.target.value)} style={{ width: '100%', boxSizing: 'border-box' }} />
+                                  <div
+                                    style={{ fontSize: 9.5, color: C.textMuted, marginTop: 3, textAlign: 'center' }}
+                                    title={cuenta ? cuenta.seller + ' · tarifa ' + fmtFull(tarifaDe(cuenta)) : 'Sin cuenta en esta posición'}
+                                  >
+                                    {cuenta ? fmtFull(montoDe(cuenta, Number(d[i]) || 0)) : '—'}
+                                  </div>
                                 </div>
-                              </div>
-                            ))}
+                              );
+                            })}
                             <div style={{ flex: '0 0 100px' }}>
                               <label style={{ fontSize: 9.5, color: C.textMuted, fontWeight: 700, textTransform: 'uppercase', display: 'block', marginBottom: 4 }}>
                                 Cts./cupo
@@ -266,7 +285,7 @@ export default function HoldingsAdmin({ mc, globalCfg, userEmail, show, refreshA
                                   {m.seller}
                                   <span style={{ color: C.textMuted }}>
                                     {info && info.pct != null
-                                      ? info.pct + '% · ' + fmtFull(Math.round((h.cfg.tarifaBase * info.pct) / 100))
+                                      ? info.pct + '% de ' + fmtFull(tarifaDe(m)) + ' · ' + fmtFull(montoDe(m, info.pct))
                                       : m.status}
                                   </span>
                                 </span>
@@ -283,7 +302,7 @@ export default function HoldingsAdmin({ mc, globalCfg, userEmail, show, refreshA
             </table>
           </div>
           <div style={{ padding: '8px 14px', fontSize: 10, color: C.textMuted, borderTop: '1px solid ' + C.borderLight }}>
-            {'Cobro del mes = suma de la escalera sobre las cuentas activas · ' +
+            {'Cobro del mes = suma de las cuentas activas: tarifa de cada cuenta × % de su posición · ' +
               formatMonthLong(today.ym)}
           </div>
         </div>
