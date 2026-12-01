@@ -124,7 +124,22 @@ describe('Años disponibles y navegacion', () => {
       { fContrato: '2026-02-01', customDctos: { '2027-01': 700000, 'basura': 1 } },
     ]);
     assert.deepEqual(getAvailableYears(data, ym('2026-09')), [2025, 2026, 2027]);
-    assert.deepEqual(getAvailableYears([], ym('2030-05')), [2030]);
+    assert.deepEqual(getAvailableYears([], ym('2030-05')), [2030, 2031]);
+  });
+
+  it('el año siguiente siempre se puede mirar como proyeccion, aunque no tenga datos', () => {
+    const t = ym('2026-12');
+    const years = getAvailableYears(collectSellerDataMonths([{ fContrato: '2026-03-01', customDctos: {} }]), t);
+    assert.deepEqual(years, [2026, 2027]);
+    assert.equal(canShiftSelection(calendar(2026), 1, years), true);
+    assert.equal(canShiftSelection(calendar(2027), 1, years), false);
+    assert.deepEqual(clampSelection(calendar(2028), years), calendar(2027));
+    assert.deepEqual(clampSelection(rolling12('2027-06'), years), rolling12('2027-06'));
+    assert.deepEqual(clampSelection(rolling12('2028-03'), years), rolling12('2027-12'));
+    const w = buildViewWindow(calendar(2027), t);
+    assert.deepEqual(keys(w.months), monthsOf(2027));
+    assert.deepEqual(w.ytdMonths, []);
+    assert.equal(w.containsToday, false);
   });
 
   it('9. el cambio de año no requiere cambios de codigo (2027 → 2028 → 2030)', () => {
@@ -132,7 +147,7 @@ describe('Años disponibles y navegacion', () => {
       const t = ym(today);
       const years = getAvailableYears(collectSellerDataMonths([{ fContrato: '2026-03-01', customDctos: {} }]), t);
       assert.equal(years[0], 2026);
-      assert.equal(years[years.length - 1], t.year);
+      assert.equal(years[years.length - 1], t.year + 1);
       const w = buildViewWindow(calendar(t.year), t);
       assert.deepEqual(keys(w.months), monthsOf(t.year));
       assert.equal(keys(w.ytdMonths ?? []).at(-1), today);
