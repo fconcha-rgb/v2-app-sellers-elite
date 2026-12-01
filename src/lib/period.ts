@@ -111,10 +111,15 @@ export const collectSellerDataMonths = (
   return out;
 };
 
-/** Desde el primer año con datos hasta max(año actual, ultimo año con datos). */
+/** Años hacia adelante que se pueden mirar como proyeccion (con las
+ *  condiciones vigentes de cada seller), aunque aun no haya datos en ellos. */
+export const FORECAST_YEARS_AHEAD = 1;
+
+/** Desde el primer año con datos hasta el año siguiente al actual (proyeccion),
+ *  o hasta el ultimo año con datos si es posterior. */
 export const getAvailableYears = (dataMonths: Iterable<YearMonth>, today: YearMonth): number[] => {
   let first = today.year;
-  let last = today.year;
+  let last = today.year + FORECAST_YEARS_AHEAD;
   for (const m of dataMonths) {
     if (m.year < first) first = m.year;
     if (m.year > last) last = m.year;
